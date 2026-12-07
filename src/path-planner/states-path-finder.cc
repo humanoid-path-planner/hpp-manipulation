@@ -456,6 +456,8 @@ bool StatesPathFinder::checkConstantRightHandSide(size_type index) {
   value_type eps(problem_->constraintGraph()->errorThreshold());
   value_type eps2(eps * eps);
   if ((rhsGoal - rhsInit).squaredNorm() > eps2) {
+    failures_[graphData_->idxSol] =
+        "no transition changes " + c->function().name();
     return false;
   }
   // Matrix of solver right hand sides
@@ -1053,14 +1055,13 @@ StatesPathFinder::SolveStepStatus StatesPathFinder::solveStep(std::size_t wp) {
   if (status == Solver_t::SUCCESS) {
     assert(checkWaypointRightHandSide(j));
     const graph::Edges_t& edges = lastBuiltTransitions_;
-    core::ValidationReportPtr_t report;
     // check collision based on preceeding edge to the waypoint
     if (!edges[j]->pathValidation()->validate(optData_->waypoint.col(j),
-                                              report))
+                                              report_))
       return SolveStepStatus::COLLISION_BEFORE;
     // if wp is not the goal node, check collision based on following edge
     if (j < edges.size() - 1 && !edges[j + 1]->pathValidation()->validate(
-                                    optData_->waypoint.col(j), report)) {
+                                    optData_->waypoint.col(j), report_)) {
       return SolveStepStatus::COLLISION_AFTER;
     }
     return SolveStepStatus::VALID_SOLUTION;
@@ -1366,6 +1367,7 @@ bool StatesPathFinder::solveOptimizationProblem() {
   // the solving
   if (!checkSolvers(pairMap, constraintMap)) {
     hppDout(info, "Path is invalid for collision is inevitable");
+    failures_[graphData_->idxSol] = "inevitable collision";
     return false;
   }
 
@@ -1389,6 +1391,7 @@ bool StatesPathFinder::solveOptimizationProblem() {
   std::size_t wp_max = 0;  // all waypoints up to this index are valid solved
   matrix_t longestSolved(d.nq, d.N);
   longestSolved.setZero();
+  std::size_t wpFailed = 0;  // furthest waypoint that could not be solved
   while (wp <= d.solvers.size()) {
     checkTimeOut();
     if (wp == 1) {
@@ -1486,6 +1489,17 @@ bool StatesPathFinder::solveOptimizationProblem() {
 
     SolveStepStatus out = solveStep(wp);
     hppDout(info, "solveStep exit code at WP" << wp << ": " << out);
+    if (out != SolveStepStatus::VALID_SOLUTION && wp > wpFailed) {
+      wpFailed = wp;
+      std::ostringstream oss;
+      bool after = out == SolveStepStatus::COLLISION_AFTER;
+      oss << lastBuiltTransitions_[after ? wp : wp - 1]->name() << ": ";
+      if (out == SolveStepStatus::NO_SOLUTION)
+        oss << "no solution";
+      else
+        oss << *report_;
+      failures_[graphData_->idxSol] = oss.str();
+    }
     switch (out) {
       case SolveStepStatus::VALID_SOLUTION:  // Valid solution, go to next
                                              // waypoint
@@ -1570,6 +1584,7 @@ core::Configurations_t StatesPathFinder::computeConfigList(
             analyseOptimizationProblem(transitions, problem())) {
           if (solveOptimizationProblem()) {
             core::Configurations_t path = getConfigList();
+            failures_.erase(idxSol);
             hppDout(warning,
                     " Solution " << idxSol << ": solved configurations list");
             return path;
@@ -1580,6 +1595,7 @@ core::Configurations_t StatesPathFinder::computeConfigList(
         } else {
           hppDout(info, " Failed solution " << idxSol
                                             << " at step 4 (analyse opt pb)");
+          failures_[idxSol] = "constraints not satisfied at the start";
         }
       } else {
         hppDout(info,
@@ -1619,6 +1635,23 @@ void StatesPathFinder::checkTimeOut() const {
   }
 }
 
+core::PathVectorPtr_t StatesPathFinder::solve() {
+  try {
+    return core::PathPlanner::solve();
+  } catch (const core::path_planning_failed& error) {
+    std::map<std::string, std::size_t> counts;
+    for (const auto& f : failures_) ++counts[f.second];
+    std::multimap<std::size_t, std::string> reasons;
+    for (const auto& c : counts) reasons.insert({c.second, c.first});
+    std::ostringstream oss;
+    oss << error.what() << "\n"
+        << failures_.size() << " sequences of transitions failed:";
+    for (auto r = reasons.rbegin(); r != reasons.rend(); ++r)
+      oss << "\n  " << r->first << " x " << r->second;
+    throw core::path_planning_failed(oss.str());
+  }
+}
+
 void StatesPathFinder::startSolve() {
   PathPlanner::startSolve();
   start_ = std::chrono::steady_clock::now();
@@ -1626,6 +1659,7 @@ void StatesPathFinder::startSolve() {
   q1_ = problem_->initConfig();
   assert(q1_.size() > 0);
   allContacts_.reset();
+  failures_.clear();
 
   // core::PathProjectorPtr_t pathProjector
   //   (core::pathProjector::Progressive::create(inStateProblem_, 0.01));
@@ -1778,6 +1812,8 @@ void StatesPathFinder::oneStep() {
     oss << lastBuiltTransitions_[idxConfigList_]->name();
     hppDout(warning, oss.str());
 
+    failures_[idxSol] =
+        lastBuiltTransitions_[idxConfigList_]->name() + ": no path found";
     idxConfigList_ = 0;
     // Retry nTryMax times to build another solution for the same states list
     size_type nTryMax =

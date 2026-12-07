@@ -227,6 +227,10 @@ class HPP_MANIPULATION_DLLAPI StatesPathFinder : public core::PathPlanner {
   // the hash of a std::string - obtained for instance with std::hash.
   typedef std::unordered_map<size_t, size_t> ConstraintMap_t;  // map (name,
                                                                // rhs)
+  /// Known incompatible pairs of constraints and the constraints in these
+  /// pairs, found by all the solves of this planner, see checkSolvers and
+  /// saveIncompatibleRHS
+  ConstraintMap_t pairMap_, constraintMap_;
 
   /// @brief Get a configuration in accordance with the statuts matrix at a step
   /// j for the constraint i

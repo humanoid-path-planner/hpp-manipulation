@@ -150,6 +150,10 @@ class HPP_MANIPULATION_DLLAPI StatesPathFinder : public core::PathPlanner {
   /// later step.
   void reset();
 
+  /// Call the parent implementation and, in case of failure, add to the error
+  /// message why the sequences of transitions failed.
+  virtual core::PathVectorPtr_t solve();
+
   /// Initialize the constraint-graph search.
   ///
   /// Initialize the base planner, find the initial and candidate goal states
@@ -287,6 +291,10 @@ class HPP_MANIPULATION_DLLAPI StatesPathFinder : public core::PathPlanner {
   /// Collision validation computing all contacts, used to find the
   /// constraints that make a waypoint collide
   core::CollisionValidationPtr_t allContacts_;
+  /// Collision report of the last call to solveStep
+  core::ValidationReportPtr_t report_;
+  /// Why each sequence of transitions failed, by index in the solutions
+  std::map<std::size_t, std::string> failures_;
 
   /// Vector of parameterizable edge numerical constraints
   NumericalConstraints_t constraints_;

@@ -1360,12 +1360,9 @@ bool StatesPathFinder::saveIncompatibleRHS(ConstraintMap_t& pairMap,
 }
 
 bool StatesPathFinder::solveOptimizationProblem() {
-  static ConstraintMap_t pairMap{};
-  static ConstraintMap_t constraintMap{};
-
   // check if the solution is feasible (no inevitable collision), if not abort
   // the solving
-  if (!checkSolvers(pairMap, constraintMap)) {
+  if (!checkSolvers(pairMap_, constraintMap_)) {
     hppDout(info, "Path is invalid for collision is inevitable");
     failures_[graphData_->idxSol] = "inevitable collision";
     return false;
@@ -1516,7 +1513,7 @@ bool StatesPathFinder::solveOptimizationProblem() {
       case SolveStepStatus::COLLISION_AFTER:
         // if collision check that it is not due to non-solvable constraints,
         // if so, store the constraints involved and abort the solving
-        if (!saveIncompatibleRHS(pairMap, constraintMap, wp)) {
+        if (!saveIncompatibleRHS(pairMap_, constraintMap_, wp)) {
           hppDout(info, "Path is invalid, found inevitable collision");
           return false;
         }
